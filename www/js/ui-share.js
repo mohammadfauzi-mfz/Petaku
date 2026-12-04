@@ -4,7 +4,10 @@ import { h, num, toast, shareFile } from './util.js';
 import { openSheet } from './ui-common.js';
 import { buildXlsx } from './xlsx.js';
 import { canvasToBytes } from './export.js';
-import { buildBlockCard, buildAfdCard, summaryText, summaryTextAfd, afdNameOf } from './ui-info.js';
+import { buildBlockCard, buildAfdCard, summaryText, summaryTextAfd, afdNameOf, hasAfdTab } from './ui-info.js';
+import { afdCombined } from './model.js';
+import { notesOn, notesFor, noteKeyOf, hasCoord } from './notes.js';
+import { buildNotesShareCard } from './ui-notes.js';
 
 const W = 420, SC = 2;
 const PROPS = ['display', 'position', 'top', 'left', 'right', 'bottom', 'flex', 'flex-direction', 'flex-wrap', 'flex-grow', 'flex-shrink', 'flex-basis', 'align-items', 'align-self', 'justify-content', 'gap', 'row-gap', 'column-gap',
@@ -21,13 +24,51 @@ function inlineStyles(src, dst) {
   for (let i = 0; i < a.length; i++) inlineStyles(a[i], b[i]);
 }
 
+// gabungan tab Blok + Afdeling + Catatan dalam satu kartu panjang
+function buildAllCard(layer, feat) {
+  const wrap = h('div', {});
+  const add = (c) => { c.style.marginBottom = '14px'; wrap.append(c); };
+  add(buildBlockCard(layer, feat));
+  if (hasAfdTab(feat)) add(buildAfdCard(layer, feat));
+  if (notesOn()) add(buildNotesShareCard(layer, feat));
+  return wrap;
+}
+const sheetRows = (head, rows) => [head.map((v) => ({ v, b: 1, bg: '#0b5d3b', fg: '#ffffff', bd: 1 })), ...rows];
+// lembar Excel tambahan: data afdeling dan catatan
+function extraSheets(layer, feat) {
+  const out = [];
+  if (hasAfdTab(feat)) {
+    const ac = afdCombined(afdNameOf(feat));
+    if (ac && ac.hit) {
+      const rows = [];
+      for (const k of ac.headers) { if (k === ac.keyCol) continue; const v = ac.row[k]; if (String(v == null ? '' : v).trim() === '' ) continue; rows.push([{ v: k, bd: 1 }, { ...rawVal(v), bd: 1, al: 'right' }]); }
+      out.push({ name: 'Afdeling', cols: [28, 18], rows: sheetRows(['Kolom', 'Nilai'], rows) });
+    }
+  }
+  if (notesOn()) {
+    const dt = (ms) => { try { return new Date(ms).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' }); } catch (e) { return ''; } };
+    const rows = notesFor(noteKeyOf(layer, feat)).map((n) => [n.cat, n.sub || '', n.text || '', n.status === 'selesai' ? 'Selesai' : 'Terbuka', n.vol > 0 ? n.vol : '', n.vol > 0 ? (n.done || 0) : '', n.unit || '', n.name || n.by, dt(n.at), hasCoord(n) ? n.lat : '', hasCoord(n) ? n.lon : '', (n.photos || []).length].map((v) => ({ v, bd: 1 })));
+    out.push({ name: 'Catatan', cols: [18, 18, 40, 10, 10, 10, 8, 18, 20, 12, 12, 8], rows: sheetRows(['Kategori', 'Sub kategori', 'Keterangan', 'Status', 'Volume', 'Realisasi', 'Satuan', 'Pencatat', 'Waktu', 'Lat', 'Lon', 'Foto'], rows) });
+  }
+  return out;
+}
+function summaryTextAll(layer, feat) {
+  const parts = [summaryText(layer, feat)];
+  if (hasAfdTab(feat)) parts.push(summaryTextAfd(layer, feat));
+  if (notesOn()) {
+    const l = notesFor(noteKeyOf(layer, feat));
+    parts.push(`Catatan (${l.length})` + (l.length ? '\n' + l.map((n) => `• ${n.cat}${n.sub ? ' › ' + n.sub : ''} [${n.status === 'selesai' ? 'selesai' : 'terbuka'}]${n.text ? ': ' + n.text : ''}${n.vol > 0 ? ` (${n.done || 0}/${n.vol} ${n.unit || ''})` : ''} — ${n.name || n.by}`).join('\n') : ''));
+  }
+  return parts.join('\n\n');
+}
+
 // bangun kartu info di luar layar (selalu tema terang) lalu ubah jadi kanvas
 async function capture(layer, feat, mode) {
   const root = document.documentElement, prev = root.dataset.theme;
   root.dataset.theme = 'light';
   const box = h('div', { style: { position: 'fixed', left: '-10000px', top: '0', width: W + 'px', padding: '12px', background: '#fff', boxSizing: 'border-box', fontFamily: getComputedStyle(document.body).fontFamily, color: '#17211c' } });
-  const card = mode === 'afd' ? buildAfdCard(layer, feat) : buildBlockCard(layer, feat);
-  const act = card.querySelector('.ic-act'); if (act) act.remove();
+  const card = mode === 'all' ? buildAllCard(layer, feat) : mode === 'afd' ? buildAfdCard(layer, feat) : buildBlockCard(layer, feat);
+  card.querySelectorAll('.ic-act').forEach((x) => x.remove());
   card.querySelectorAll('.perrow').forEach((x) => x.remove());
   card.querySelectorAll('details').forEach((d) => d.setAttribute('open', ''));
   box.append(card);
@@ -37,7 +78,8 @@ async function capture(layer, feat, mode) {
     const bw = box.offsetWidth, bh = box.scrollHeight;
     hgt = bh;
     const br = box.getBoundingClientRect();
-    tops = [...card.children].map((c) => Math.round(c.getBoundingClientRect().top - br.top));
+    const els = mode === 'all' ? [...card.children].flatMap((c) => [c, ...c.children]) : [...card.children];
+    tops = els.map((c) => Math.round(c.getBoundingClientRect().top - br.top));
     const clone = box.cloneNode(true);
     inlineStyles(box, clone);
     clone.style.left = '0'; clone.style.top = '0'; clone.style.position = 'static';
@@ -119,7 +161,7 @@ function rawVal(s) {
   if (/%$/.test(t)) { const n = num(t); if (n != null) return { v: n / 100, fmt: '0%' }; }
   const n = num(t); return n != null && !/^0\d/.test(t) ? { v: n } : { v: t };
 }
-function buildExcel(layer, feat, mode) {
+function buildExcel(layer, feat, mode, extra) {
   const root = document.documentElement, prev = root.dataset.theme; root.dataset.theme = 'light';
   const box = h('div', { style: { position: 'fixed', left: '-10000px', top: '0', width: W + 'px' } });
   const card = mode === 'afd' ? buildAfdCard(layer, feat) : buildBlockCard(layer, feat);
@@ -162,6 +204,7 @@ function buildExcel(layer, feat, mode) {
     if (S.ds && feat._row) for (const hd of S.ds.headers) { const v = getField(feat._row, hd); if (String(v == null ? '' : v).trim() === '') continue; all.push([{ v: hd, bd: 1 }, { ...rawVal(v), bd: 1, al: 'right' }]); }
     sheets.push({ name: 'Semua data', cols: [28, 18], rows: all });
   } finally { box.remove(); root.dataset.theme = prev; }
+  if (extra) sheets.push(...extra);
   return buildXlsx(sheets);
 }
 
@@ -184,4 +227,26 @@ export function openShare(layer, feat, mode) {
     h('a', { class: 'shopt', href: 'https://wa.me/?text=' + encodeURIComponent(txt), target: '_blank', rel: 'noopener' }, h('b', {}, 'Teks WhatsApp'), h('small', {}, 'Ringkasan angka sebagai pesan')),
     h('div', { class: 'mut small' }, 'PDF, Excel, dan Gambar dibagikan lewat menu bagikan HP — pilih WhatsApp lalu kontak/grup tujuan.'));
   openSheet((afdM ? 'Bagikan data afdeling ' : 'Bagikan info blok ') + blok, body, { center: true });
+}
+
+// tombol "Bagikan" di judul Info lokasi: tab Blok + Afdeling + Catatan dalam SATU file
+export function openShareAll(layer, feat) {
+  const blok = getProp(feat.props || {}, layer.keyField) || 'blok';
+  const base = `Petaku_${safe(blok)}_Lengkap`;
+  const txt = summaryTextAll(layer, feat);
+  const busy = { v: false };
+  const run = async (btn, fn) => {
+    if (busy.v) return; busy.v = true; const old = btn.textContent; btn.textContent = 'Menyiapkan…'; btn.disabled = true;
+    try { await fn(); } catch (e) { console.error(e); toast('Gagal: ' + (e.message || e), 4500); } finally { busy.v = false; btn.textContent = old; btn.disabled = false; }
+  };
+  const opt = (title, sub, fn) => { const b = h('button', { class: 'shopt' }, h('b', {}, title), h('small', {}, sub)); b.onclick = () => run(b, fn); return b; };
+  const tabs = ['Blok', hasAfdTab(feat) ? 'Afdeling' : null, notesOn() ? 'Catatan' : null].filter(Boolean).join(' + ');
+  const body = h('div', { class: 'shlist' },
+    h('div', { class: 'mut small' }, 'Isi satu file: ' + tabs + '.'),
+    opt('PDF', 'Semua tab dalam satu dokumen', async () => { const c = await capture(layer, feat, 'all'); await shareFile(base + '.pdf', await makePdf(c), 'application/pdf', base); }),
+    opt('Gambar (PNG)', 'Semua tab dalam satu gambar panjang', async () => { const c = await capture(layer, feat, 'all'); await shareFile(base + '.png', await canvasToBytes(c.cv, 'image/png'), 'image/png', base); }),
+    opt('Excel (.xlsx)', 'Lembar Info blok, tabel, Semua data, Afdeling, Catatan', async () => { await shareFile(base + '.xlsx', buildExcel(layer, feat, 'blok', extraSheets(layer, feat)), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', base); }),
+    h('a', { class: 'shopt', href: 'https://wa.me/?text=' + encodeURIComponent(txt), target: '_blank', rel: 'noopener' }, h('b', {}, 'Teks WhatsApp'), h('small', {}, 'Ringkasan semua tab sebagai pesan')),
+    h('div', { class: 'mut small' }, 'Foto catatan tidak ikut di file; hanya jumlahnya. File dibagikan lewat menu bagikan HP.'));
+  openSheet('Bagikan info blok ' + blok + ' (lengkap)', body, { center: true });
 }

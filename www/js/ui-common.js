@@ -7,7 +7,7 @@ export function openSheet(title, body, opts) {
   const close = () => { back.remove(); const i = stack.indexOf(close); if (i >= 0) stack.splice(i, 1); if (opts.onClose) opts.onClose(); };
   const back = h('div', { class: 'back' + (opts.center ? ' mid' : ''), onclick: (e) => { if (e.target === back) close(); } },
     h('div', { class: 'sheet' + (opts.center ? ' center' : '') },
-      h('div', { class: 'sh' }, h('span', {}, title), h('button', { class: 'btn sm sec', onclick: close }, 'Tutup')),
+      h('div', { class: 'sh' }, opts.headExtra ? h('div', { style: { display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 } }, h('span', {}, title), opts.headExtra) : h('span', {}, title), h('button', { class: 'btn sm sec', onclick: close }, 'Tutup')),
       h('div', { class: 'sb' }, body)));
   host.append(back);
   stack.push(close);

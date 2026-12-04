@@ -200,7 +200,9 @@ function showInfo(hits, px, py) {
     card.append(kv);
     body.append(card);
   });
-  openSheet(hits.length ? 'Info lokasi' : 'Info', body);
+  const th = hits.find((x) => x.layer.themed);
+  const share = th ? h('button', { class: 'btn sm', onclick: () => import('./ui-share.js').then((m) => m.openShareAll(th.layer, th.feat)) }, 'Bagikan') : null;
+  openSheet(hits.length ? 'Info lokasi' : 'Info', body, share ? { headExtra: share } : undefined);
 }
 
 function renderLegendChip() {

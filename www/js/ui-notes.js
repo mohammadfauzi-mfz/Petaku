@@ -266,6 +266,27 @@ function noteItem(n, base, inDetail) {
   return el;
 }
 
+// versi statis (tanpa tombol/foto) untuk dibagikan bersama tab Blok & Afdeling
+export function buildNotesShareCard(layer, feat) {
+  const base = baseOf(layer, feat), list = notesFor(base.key), open = list.filter((n) => n.status !== 'selesai').length;
+  const box = h('div', { class: 'ic nt' });
+  box.append(h('div', { class: 'ic-hd' }, h('div', { class: 'ic-code' }, 'Catatan ' + base.blok), h('div', { class: 'ic-badges' }, h('span', { class: 'bdg' }, list.length + ' catatan'), open ? h('span', { class: 'bdg dark' }, open + ' terbuka') : null)));
+  if (!list.length) box.append(h('div', { class: 'ic-none' }, 'Belum ada catatan untuk blok ini.'));
+  for (const n of list) {
+    const el = h('div', { class: 'nt-i' + (n.status === 'selesai' ? ' done' : '') });
+    el.append(h('div', { class: 'nt-top' }, h('span', { class: 'bdg' }, n.cat + (n.sub ? ' › ' + n.sub : '')), h('span', { class: 'bdg ' + (n.status === 'selesai' ? '' : 'dark') }, n.status === 'selesai' ? '✔ Selesai' : '● Terbuka')));
+    if (n.text) el.append(h('div', { class: 'nt-tx' }, n.text));
+    if (n.vol > 0) el.append(bar(n));
+    const nf = (n.photos || []).length + (n.pp || []).length;
+    el.append(h('div', { class: 'nt-ft' }, h('span', {}, `${n.name || n.by} · ${fmt(n.at)}${nf ? ' · ' + nf + ' foto' : ''}${hasCoord(n) ? ' · ' + (+n.lat).toFixed(5) + ', ' + (+n.lon).toFixed(5) : ''}`)));
+    box.append(el);
+  }
+  return box;
+}
+export function notesShareRows(layer, feat) {
+  return notesFor(baseOf(layer, feat).key).map((n) => ({ n }));
+}
+
 // ---------- kelola kategori (Admin) ----------
 export function openCatEditor() {
   let list = clone(catsList());
