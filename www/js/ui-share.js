@@ -71,6 +71,8 @@ async function capture(layer, feat, mode) {
   card.querySelectorAll('.ic-act').forEach((x) => x.remove());
   card.querySelectorAll('.perrow').forEach((x) => x.remove());
   card.querySelectorAll('details').forEach((d) => d.setAttribute('open', ''));
+  // tabel di layar bisa digulir (tinggi dibatasi) — saat ekspor tampilkan utuh semua baris
+  card.querySelectorAll('.tblwrap').forEach((w) => { w.style.maxHeight = 'none'; w.style.overflow = 'visible'; });
   box.append(card);
   document.body.append(box);
   let svg, hgt, tops;
@@ -79,7 +81,9 @@ async function capture(layer, feat, mode) {
     hgt = bh;
     const br = box.getBoundingClientRect();
     const els = mode === 'all' ? [...card.children].flatMap((c) => [c, ...c.children]) : [...card.children];
-    tops = els.map((c) => Math.round(c.getBoundingClientRect().top - br.top));
+    // tabel panjang boleh dipotong antar baris (bukan di tengah baris); tabel pendek tetap utuh
+    for (const tw of card.querySelectorAll('.tblwrap')) if (tw.getBoundingClientRect().height > 320) els.push(...tw.querySelectorAll('tbody tr'));
+    tops = els.map((c) => Math.round(c.getBoundingClientRect().top - br.top)).sort((x, y) => x - y);
     const clone = box.cloneNode(true);
     inlineStyles(box, clone);
     clone.style.left = '0'; clone.style.top = '0'; clone.style.position = 'static';
